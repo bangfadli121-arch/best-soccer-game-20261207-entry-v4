@@ -16,29 +16,34 @@ export class Renderer {
     this.renderer.shadowMap.enabled = !lowfx;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.toneMappingExposure = 1.12;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x060b16);
-    this.scene.fog = new THREE.FogExp2(0x0a1622, 0.0085);
+    // Cinematic round: denser haze so the far bowl melts into the night
+    // (eFootball depth) while the near pitch stays crisp.
+    this.scene.fog = new THREE.FogExp2(0x0a1622, 0.016);
 
-    this.camera = new THREE.PerspectiveCamera(50, 1, 0.1, 400);
+    this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 400);
     this.camera.position.set(0, 6, 13);
     this.camTarget = new THREE.Vector3(0, 0.8, 0);
     this.camPos = new THREE.Vector3(0, 6, 13);
     this.goalZoom = 0; // 0..1, eases in after a goal
 
     // --- lighting: cool night sky + warm floodlight key ---------------------
-    const hemi = new THREE.HemisphereLight(0x8fb4e8, 0x1d4d2a, 0.6);
+    const hemi = new THREE.HemisphereLight(0x9db8e8, 0x2a4d22, 0.55);
     this.scene.add(hemi);
-    const key = new THREE.DirectionalLight(0xfff1cf, 1.9);
-    key.position.set(18, 30, 14);
+    // Cinematic round: LOW warm key so player shadows stretch LONG across
+    // the grass (eFootball floodlight look). Old key at height 30 gave
+    // short flat shadows. Shadow map 2048 keeps the long shadows crisp.
+    const key = new THREE.DirectionalLight(0xffd9a0, 2.2);
+    key.position.set(24, 16, 12);
     key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.mapSize.set(2048, 2048);
     key.shadow.camera.left = -45; key.shadow.camera.right = 45;
     key.shadow.camera.top = 35; key.shadow.camera.bottom = -35;
-    key.shadow.camera.near = 5; key.shadow.camera.far = 80;
+    key.shadow.camera.near = 5; key.shadow.camera.far = 90;
     key.shadow.bias = -0.0004;
     this.scene.add(key);
     this.keyLight = key;
@@ -101,16 +106,23 @@ export class Renderer {
   }
 
   // Broadcast camera: low, close, tracking the ball. `frac` is the fraction
-  // of frame height a player should fill at the ball's depth. Polish round:
-  // pushed closer/lower so the athletes read big in frame, not dolls.
+  // of frame height a player should fill at the ball's depth. CINEMATIC
+  // round (eFootball DNA): players DOMINATE the frame — play frac 0.40
+  // (was 0.23), long telephoto lens (FOV 42) and a low ~17° elevation, so
+  // the nearest player reads ~35-50% of screen height.
   computeCamera(snap) {
-    const fov = this.camera.fov * Math.PI / 180;
-    let frac = 0.23;
-    if (snap.phase === 'kickoff') frac = 0.19; // wide for the kickoff frame
-    if (snap.phase === 'goal') frac = 0.28; // push in on the celebration
-    if (snap.phase === 'fulltime') frac = 0.15;
-    const dist = 1.9 / (frac * 2 * Math.tan(fov / 2));
-    const elev = 0.42; // ~24 degrees, lower than before: far stand enters the frame
+    let frac = 0.40;
+    let fov = 42;
+    if (snap.phase === 'kickoff') { frac = 0.30; fov = 46; } // wider for kickoff
+    if (snap.phase === 'goal') { frac = 0.33; fov = 44; } // push in on the celebration, but not so close the nearest defender swallows the frame (0.42 was too tight: #3 filled ~70%)
+    if (snap.phase === 'fulltime') { frac = 0.18; fov = 50; }
+    if (this.camera.fov !== fov) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
+    const fovR = fov * Math.PI / 180;
+    const dist = 1.9 / (frac * 2 * Math.tan(fovR / 2));
+    const elev = 0.30; // ~17 degrees, low broadcast angle
     const bx = snap.ball.x, bz = snap.ball.z;
     const tx = THREE.MathUtils.clamp(bx * 0.82, -FIELD_W / 2 + 8, FIELD_W / 2 - 8);
     const tz = THREE.MathUtils.clamp(bz * 0.55, -8, 8);
@@ -150,7 +162,8 @@ export class Renderer {
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camTarget);
     // Key light follows the ball so shadows stay crisp where the action is.
-    this.keyLight.position.set(snap.ball.x + 18, 30, snap.ball.z + 14);
+    // Low angle (height 16, offset ~27) = long warm shadows on the grass.
+    this.keyLight.position.set(snap.ball.x + 24, 16, snap.ball.z + 12);
     this.keyLight.target.position.set(snap.ball.x, 0, snap.ball.z);
     this.keyLight.target.updateMatrixWorld();
   }
