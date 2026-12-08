@@ -30,8 +30,9 @@ export function buildStadium() {
   const crowd = { bodies: null, heads: null, base: [], wave: 0 };
 
   // --- stands: 3 tiers on all four sides ---------------------------------
-  const standMat = new THREE.MeshStandardMaterial({ color: 0x2a3138, roughness: 0.95 });
-  const tierMat = new THREE.MeshStandardMaterial({ color: 0x39424c, roughness: 0.95 });
+  // Polish round: brighter concrete so the far bowl reads in frame, not void.
+  const standMat = new THREE.MeshStandardMaterial({ color: 0x3a434e, roughness: 0.95 });
+  const tierMat = new THREE.MeshStandardMaterial({ color: 0x4b5866, roughness: 0.95 });
   const tiers = [
     { y: 0.4, depth: 7, rise: 3.2, inset: 27.5 },
     { y: 4.0, depth: 7, rise: 3.4, inset: 35.0 },
@@ -47,11 +48,17 @@ export function buildStadium() {
     { y: 7.8, depth: 7, rise: 3.6, inset: 55.0 },
   ];
   // Long sides (north/south): tiers run along x.
+  // NOTE (polish round): the rotation is on the SOUTH bank only. The raw
+  // tierBankGeo rises toward -z, which is already correct for the north
+  // stand (rises away from the pitch); the south stand needs the PI flip
+  // to rise toward +z. The old code flipped the NORTH bank instead, so
+  // both bowls rose toward the pitch and the crowd floated behind them —
+  // that is why the far side read as a black void with only a row of heads.
   for (const sz of [-1, 1]) {
     for (const t of tiers) {
       const bank = new THREE.Mesh(tierBankGeo(96, t.depth, t.rise), tierMat);
       bank.position.set(0, t.y, sz * t.inset);
-      if (sz < 0) bank.rotation.y = Math.PI;
+      if (sz > 0) bank.rotation.y = Math.PI;
       bank.receiveShadow = true;
       group.add(bank);
     }
@@ -145,6 +152,14 @@ export function buildStadium() {
   crowd.count = spots.length;
 
   // --- floodlight masts -------------------------------------------------------
+  // Polish round: a dedicated fill from the north so the far bowl is lit
+  // (the key light comes from the south and leaves the far stand dark).
+  const northFill = new THREE.DirectionalLight(0xbfd4ff, 0.55);
+  northFill.position.set(0, 26, -34);
+  northFill.target.position.set(0, 3, -30);
+  group.add(northFill);
+  group.add(northFill.target);
+
   const glowTex = new THREE.CanvasTexture(paintGlow());
   const mastMat = new THREE.MeshStandardMaterial({ color: 0x1c222a, roughness: 0.8, metalness: 0.4 });
   const lampMat = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xffffff, emissiveIntensity: 2.2 });
@@ -160,18 +175,18 @@ export function buildStadium() {
     group.add(head);
     // Glow sprite at the head.
     const spr = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: glowTex, color: 0xfff6d8, transparent: true, opacity: 0.85,
+      map: glowTex, color: 0xfff6d8, transparent: true, opacity: 0.95,
       blending: THREE.AdditiveBlending, depthWrite: false,
     }));
-    spr.scale.set(16, 16, 1);
+    spr.scale.set(20, 20, 1);
     spr.position.copy(head.position);
     group.add(spr);
     // Light cone down to the pitch.
     const coneH = 24;
     const cone = new THREE.Mesh(
-      new THREE.ConeGeometry(13, coneH, 24, 1, true),
+      new THREE.ConeGeometry(16, coneH, 24, 1, true),
       new THREE.MeshBasicMaterial({
-        color: 0xfff2c0, transparent: true, opacity: 0.05,
+        color: 0xfff2c0, transparent: true, opacity: 0.11,
         blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
       }),
     );
@@ -180,6 +195,27 @@ export function buildStadium() {
     cone.rotateX(Math.PI / 2);
     cone.translateY(-coneH / 2);
     group.add(cone);
+  }
+
+  // --- floodlight haze over the far stand -------------------------------------
+  // Polish round: big soft glows above the far stand, placed so they sit
+  // inside the broadcast frame (y≈9 at z=-42 ≈ +4° elevation from the
+  // kickoff camera at FOV 50). The mast heads are out of frame; these sell
+  // the night-match haze over the bowl.
+  for (const [gx, gy, gz, gs, go] of [
+    [-30, 9, -42, 24, 0.4],
+    [-15, 9.5, -42, 26, 0.45],
+    [0, 9.5, -42, 28, 0.45],
+    [15, 9.5, -42, 26, 0.45],
+    [30, 9, -42, 24, 0.4],
+  ]) {
+    const haze = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex, color: 0xfff2c0, transparent: true, opacity: go,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    haze.scale.set(gs, gs, 1);
+    haze.position.set(gx, gy, gz);
+    group.add(haze);
   }
 
   // --- roof band + trusses over the far (north) stand -------------------------
