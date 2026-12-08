@@ -3,12 +3,16 @@
 // a live scoreboard, haze and a night sky.
 
 import * as THREE from 'three';
-import { paintGlow, makeScoreboard } from './textures.js';
+import { paintGlow, paintCrowdMass, makeScoreboard } from './textures.js';
 
+// Crowd palette — MUTED and desaturated on purpose (cinematic round).
+// The old bright rainbow pins pulled the eye away from the players; a real
+// broadcast crowd reads as a dark, warm-grey mass with a few team colours.
 const CROWD_COLORS = [
-  0xe8e4da, 0xd8d2c4, 0xc9c2b2, 0xb8b0a0, // neutrals (most of the bowl)
-  0xd21f2c, 0xd21f2c, 0x1e5fd6, 0x1e5fd6, // team clusters
-  0xffd24a, 0x7dffb0, 0xff8a5a, 0x9a6bff, 0x4dd0e1, 0xf2f2f2,
+  0x8a8578, 0x9a938a, 0x6b6f75, 0x7a6a5a, 0x5a6a7a,
+  0x555a60, 0x9a8a6a, 0x74655a, 0xa09a8a, 0x3a3f45,
+  0xd21f2c, 0x1e5fd6, // sparse team clusters only
+  0x8a4a42, 0x4a5a6a, 0xb0a894,
 ];
 
 // Tier bank profile (2D, extruded): a sloped concrete terrace.
@@ -30,9 +34,10 @@ export function buildStadium() {
   const crowd = { bodies: null, heads: null, base: [], wave: 0 };
 
   // --- stands: 3 tiers on all four sides ---------------------------------
-  // Polish round: brighter concrete so the far bowl reads in frame, not void.
-  const standMat = new THREE.MeshStandardMaterial({ color: 0x3a434e, roughness: 0.95 });
-  const tierMat = new THREE.MeshStandardMaterial({ color: 0x4b5866, roughness: 0.95 });
+  // Cinematic round: darker concrete so the bowl recedes into the night
+  // and the eye goes to the lit pitch, not to the stands.
+  const standMat = new THREE.MeshStandardMaterial({ color: 0x232a33, roughness: 0.95 });
+  const tierMat = new THREE.MeshStandardMaterial({ color: 0x2a323c, roughness: 0.95 });
   const tiers = [
     { y: 0.4, depth: 7, rise: 3.2, inset: 27.5 },
     { y: 4.0, depth: 7, rise: 3.4, inset: 35.0 },
@@ -150,6 +155,26 @@ export function buildStadium() {
   crowd.bodies = bodies;
   crowd.heads = heads;
   crowd.count = spots.length;
+
+  // --- crowd MASS planes: blurred crowd texture on each long-side tier -----
+  // Cinematic round: the instanced pins sit in FRONT of these planes, so the
+  // bowl reads as a continuous blurred crowd mass (eFootball) instead of
+  // isolated sharp pins on bare concrete. Plane lies on the tier slope:
+  // rotation.x = -PI/2 - sz*0.44 tilts the normal up + toward the pitch.
+  const massTex = new THREE.CanvasTexture(paintCrowdMass());
+  massTex.colorSpace = THREE.SRGBColorSpace;
+  for (const sz of [-1, 1]) {
+    for (const t of tiers) {
+      const slopeLen = Math.hypot(t.depth, t.rise) + 0.6;
+      const plane = new THREE.Mesh(
+        new THREE.PlaneGeometry(96, slopeLen),
+        new THREE.MeshBasicMaterial({ map: massTex }),
+      );
+      plane.rotation.x = -Math.PI / 2 - sz * 0.44;
+      plane.position.set(0, t.y + 0.8 + t.rise / 2 + 0.10, sz * (t.inset + t.depth / 2));
+      group.add(plane);
+    }
+  }
 
   // --- floodlight masts -------------------------------------------------------
   // Polish round: a dedicated fill from the north so the far bowl is lit
