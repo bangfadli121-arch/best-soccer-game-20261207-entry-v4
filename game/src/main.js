@@ -89,15 +89,17 @@ function updateHud(snap) {
   hud.clock.textContent = snap.clockText;
 }
 
-function showGoal(team, num) {
+function showGoal(team, num, sticky = false) {
   hud.bannerTeam.textContent = team === TEAM.RED ? `RIMBA FC  •  #${num}` : `GARUDA FC  •  #${num}`;
   hud.banner.classList.add('show');
-  spawnConfetti();
+  spawnConfetti(sticky);
   crowdCheer();
-  setTimeout(() => hud.banner.classList.remove('show'), 2600);
+  // Screenshot scenarios pass sticky=true: under SwiftShader a frame can take
+  // >2.6s wall time, so the auto-hide would fire before the shutter.
+  if (!sticky) setTimeout(() => hud.banner.classList.remove('show'), 2600);
 }
 
-function spawnConfetti() {
+function spawnConfetti(sticky = false) {
   const box = hud.confetti;
   box.innerHTML = '';
   const colors = ['#ff4d4d', '#5ea8ff', '#ffd24a', '#7dffb0', '#ffffff', '#ff8a5a'];
@@ -110,7 +112,7 @@ function spawnConfetti() {
     d.style.transform = `rotate(${Math.random() * 360}deg)`;
     box.appendChild(d);
   }
-  setTimeout(() => { box.innerHTML = ''; }, 3600);
+  if (!sticky) setTimeout(() => { box.innerHTML = ''; }, 3600);
 }
 
 function showFulltime(snap) {
@@ -137,15 +139,24 @@ function applyShot(name) {
   } else if (name === 'goal') {
     for (let i = 0; i < 24 * 60; i++) step(match, 1 / 60);
     // Force a goal for the frame: put the ball in the blue net, celebrate.
-    match.ball.x = 33.4; match.ball.z = 0.8; match.ball.vx = 3; match.ball.vz = 0;
+    // Scorer is the red FW, #5 (numbers run 1-5 per team; the old code used
+    // a nonexistent #9, so nobody celebrated and the camera had no scorer).
+    match.ball.x = 33.0; match.ball.z = 0.5; match.ball.vx = 3; match.ball.vz = 0;
     match.score[0] = 1;
-    match.goalInfo = { team: TEAM.RED, scorer: 9 };
-    match.stats.scorers.push({ team: TEAM.RED, num: 9, clock: match.clock });
+    match.goalInfo = { team: TEAM.RED, scorer: 5 };
+    match.stats.scorers.push({ team: TEAM.RED, num: 5, clock: match.clock });
     match.stats.shots[0]++;
     match.phase = 'goal'; match.phaseT = 0.4;
-    const scorer = match.players.find((p) => p.team === TEAM.RED && p.num === 9);
-    if (scorer) scorer.celebrate = 3.2;
-    showGoal(TEAM.RED, 9);
+    const scorer = match.players.find((p) => p.team === TEAM.RED && p.num === 5);
+    if (scorer) {
+      // Teleport the scorer into the frame, in front of the goal, facing the
+      // broadcast camera (south, +z) with arms up — the old shot framed only
+      // the net and the keeper.
+      scorer.x = 30.2; scorer.z = 2.6; scorer.vx = 0; scorer.vz = 0;
+      scorer.face = -Math.PI / 2;
+      scorer.celebrate = 3.2;
+    }
+    showGoal(TEAM.RED, 5, true); // sticky: banner + confetti stay for the shutter
   } else if (name === 'fulltime') {
     for (let i = 0; i < MATCH_LEN * 60; i++) step(match, 1 / 60);
     if (match.score[0] === 0 && match.score[1] === 0) { match.score = [2, 1]; }
