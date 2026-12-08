@@ -23,7 +23,7 @@ export class Renderer {
     this.scene.background = new THREE.Color(0x060b16);
     this.scene.fog = new THREE.FogExp2(0x0a1622, 0.0085);
 
-    this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 400);
+    this.camera = new THREE.PerspectiveCamera(50, 1, 0.1, 400);
     this.camera.position.set(0, 6, 13);
     this.camTarget = new THREE.Vector3(0, 0.8, 0);
     this.camPos = new THREE.Vector3(0, 6, 13);
@@ -101,21 +101,32 @@ export class Renderer {
   }
 
   // Broadcast camera: low, close, tracking the ball. `frac` is the fraction
-  // of frame height a player should fill at the ball's depth.
+  // of frame height a player should fill at the ball's depth. Polish round:
+  // pushed closer/lower so the athletes read big in frame, not dolls.
   computeCamera(snap) {
     const fov = this.camera.fov * Math.PI / 180;
-    let frac = 0.19;
-    if (snap.phase === 'kickoff') frac = 0.16; // wide for the kickoff frame
-    if (snap.phase === 'goal') frac = 0.24; // push in on the celebration
-    if (snap.phase === 'fulltime') frac = 0.13;
-    const dist = 1.85 / (frac * 2 * Math.tan(fov / 2));
-    const elev = 0.46; // ~26 degrees
+    let frac = 0.23;
+    if (snap.phase === 'kickoff') frac = 0.19; // wide for the kickoff frame
+    if (snap.phase === 'goal') frac = 0.28; // push in on the celebration
+    if (snap.phase === 'fulltime') frac = 0.15;
+    const dist = 1.9 / (frac * 2 * Math.tan(fov / 2));
+    const elev = 0.42; // ~24 degrees, lower than before: far stand enters the frame
     const bx = snap.ball.x, bz = snap.ball.z;
     const tx = THREE.MathUtils.clamp(bx * 0.82, -FIELD_W / 2 + 8, FIELD_W / 2 - 8);
     const tz = THREE.MathUtils.clamp(bz * 0.55, -8, 8);
+    // Goal frame: aim between the ball and the celebrating scorer so the
+    // scorer is in frame, not just the net.
+    let tgtX = bx, tgtZ = bz;
+    if (snap.phase === 'goal') {
+      const scorer = snap.players.find((p) => p.celebrate > 0);
+      if (scorer) {
+        tgtX = bx + (scorer.x - bx) * 0.4;
+        tgtZ = bz + (scorer.z - bz) * 0.4;
+      }
+    }
     return {
       pos: new THREE.Vector3(tx, dist * Math.sin(elev), tz + dist * Math.cos(elev)),
-      tgt: new THREE.Vector3(bx, 0.9, bz),
+      tgt: new THREE.Vector3(tgtX, 0.9, tgtZ),
     };
   }
 
@@ -157,7 +168,7 @@ export class Renderer {
       mesh.rotation.y = s.face + Math.PI / 2;
       posePlayer(mesh, s, dt, this.time);
       mesh.userData.parts.marker.visible = (i === snap.controlled && snap.phase === 'play');
-      mesh.userData.parts.marker.position.y = 2.12 * (mesh.userData.height / 1.8) + Math.sin(this.time * 4) * 0.05;
+      mesh.userData.parts.marker.position.y = 2.22 * (mesh.userData.height / 1.8) + Math.sin(this.time * 4) * 0.05;
     }
 
     // Ball: roll + spin + arc.
