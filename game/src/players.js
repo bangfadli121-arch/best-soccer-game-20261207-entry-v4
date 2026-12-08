@@ -1,0 +1,217 @@
+// players.js — builds a footballer that reads as an athlete, not a toy.
+// Realistic ~7.5-head proportions, smooth organic parts (lathe torso, capsule
+// limbs, sphere head + hair), kit-coloured jersey/shorts/socks/boots, shirt
+// numbers on chest and back, and a procedural run cycle.
+
+import * as THREE from 'three';
+import { paintNumber } from './textures.js';
+
+const JERSEY = [0xd21f2c, 0x1e5fd6]; // RIMBA red, GARUDA blue
+const SHORTS = [0xf2f2f2, 0xf2f2f2];
+const SOCKS = [0xd21f2c, 0x1e5fd6];
+const BOOT = 0x141414;
+
+const matCache = new Map();
+function mat(color, rough = 0.72) {
+  const key = `${color}|${rough}`;
+  if (!matCache.has(key)) {
+    matCache.set(key, new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0.04 }));
+  }
+  return matCache.get(key);
+}
+
+function capsule(r, len, color, rough) {
+  const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 6, 14), mat(color, rough));
+  m.castShadow = true;
+  return m;
+}
+function sphere(r, color, rough, w = 20, h = 14) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(r, w, h), mat(color, rough));
+  m.castShadow = true;
+  return m;
+}
+
+// Torso profile: hips -> waist -> chest -> shoulders, slightly flattened front-back.
+function torsoGeo() {
+  const pts = [];
+  const prof = [
+    [0.001, 0.00], [0.185, 0.00], [0.205, 0.06], [0.175, 0.22],
+    [0.165, 0.34], [0.195, 0.48], [0.215, 0.58], [0.205, 0.66],
+    [0.150, 0.72], [0.001, 0.74],
+  ];
+  for (const [r, y] of prof) pts.push(new THREE.Vector2(r, y));
+  const g = new THREE.LatheGeometry(pts, 20);
+  g.scale(1, 1, 0.66);
+  return g;
+}
+
+function numberPlane(num, w, h, color = '#ffffff') {
+  const tex = new THREE.CanvasTexture(paintNumber(num, color));
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  const m = new THREE.Mesh(
+    new THREE.PlaneGeometry(w, h),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }),
+  );
+  return m;
+}
+
+// Hair styles: 0 short cap, 1 buzz (thin cap), 2 curly (bumpy sphere).
+function hairMesh(style, color, headR) {
+  let g;
+  if (style === 2) {
+    g = new THREE.SphereGeometry(headR * 1.06, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62);
+  } else {
+    g = new THREE.SphereGeometry(headR * 1.03, 16, 10, 0, Math.PI * 2, 0, Math.PI * (style === 1 ? 0.42 : 0.55));
+  }
+  const m = new THREE.Mesh(g, mat(color, 0.9));
+  m.position.y = headR * 0.12;
+  if (style === 2) m.scale.set(1, 0.92, 1);
+  return m;
+}
+
+export function buildPlayer(p) {
+  const team = p.team;
+  const jersey = JERSEY[team], shorts = SHORTS[team], socks = SOCKS[team];
+  const s = p.height / 1.8; // scale everything to the player's height
+  const g = new THREE.Group();
+  const parts = {};
+
+  // --- legs: thigh (shorts) -> knee -> shin (sock) -> boot --------------
+  function leg(side) { // side: -1 left, +1 right
+    const hip = new THREE.Group();
+    hip.position.set(side * 0.085 * s, 0.86 * s, 0);
+    const thigh = capsule(0.062 * s, 0.30 * s, shorts);
+    thigh.position.y = -0.19 * s;
+    hip.add(thigh);
+    const knee = new THREE.Group();
+    knee.position.y = -0.40 * s;
+    const shin = capsule(0.05 * s, 0.30 * s, socks);
+    shin.position.y = -0.19 * s;
+    knee.add(shin);
+    const boot = sphere(0.075 * s, BOOT, 0.5);
+    boot.scale.set(1, 0.55, 1.9);
+    boot.position.set(0, -0.42 * s, 0.045 * s);
+    knee.add(boot);
+    hip.add(knee);
+    g.add(hip);
+    return { hip, knee };
+  }
+  parts.legL = leg(-1);
+  parts.legR = leg(1);
+
+  // --- torso (lathe jersey) + numbers ------------------------------------
+  const torso = new THREE.Mesh(torsoGeo(), mat(jersey, 0.66));
+  torso.castShadow = true;
+  torso.position.y = 0.86 * s;
+  torso.scale.setScalar(s);
+  g.add(torso);
+  parts.torso = torso;
+
+  const chestNum = numberPlane(p.num, 0.16 * s, 0.16 * s);
+  chestNum.position.set(0, 1.32 * s, 0.155 * s);
+  g.add(chestNum);
+  const backNum = numberPlane(p.num, 0.30 * s, 0.30 * s);
+  backNum.position.set(0, 1.32 * s, -0.155 * s);
+  backNum.rotation.y = Math.PI;
+  g.add(backNum);
+
+  // --- shoulders / arms: upper (jersey) -> elbow -> forearm (skin) -------
+  function arm(side) {
+    const shoulder = new THREE.Group();
+    shoulder.position.set(side * 0.215 * s, 1.50 * s, 0);
+    const upper = capsule(0.048 * s, 0.20 * s, jersey);
+    upper.position.y = -0.13 * s;
+    shoulder.add(upper);
+    const elbow = new THREE.Group();
+    elbow.position.y = -0.28 * s;
+    const fore = capsule(0.04 * s, 0.20 * s, p.skin);
+    fore.position.y = -0.13 * s;
+    elbow.add(fore);
+    const hand = sphere(0.045 * s, p.skin, 0.6);
+    hand.position.y = -0.28 * s;
+    elbow.add(hand);
+    shoulder.add(elbow);
+    g.add(shoulder);
+    return { shoulder, elbow };
+  }
+  parts.armL = arm(-1);
+  parts.armR = arm(1);
+
+  // --- neck + head + hair --------------------------------------------------
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.05 * s, 0.055 * s, 0.09 * s, 12), mat(p.skin, 0.6));
+  neck.position.y = 1.63 * s;
+  neck.castShadow = true;
+  g.add(neck);
+  const headG = new THREE.Group();
+  headG.position.y = 1.74 * s;
+  const head = sphere(0.115 * s, p.skin, 0.55);
+  headG.add(head);
+  headG.add(hairMesh(p.hairStyle, p.hair, 0.115 * s));
+  // Nose hint: tiny flattened sphere, keeps the face from reading as a ball.
+  const nose = sphere(0.02 * s, p.skin, 0.55);
+  nose.scale.set(0.7, 1, 1.4);
+  nose.position.set(0, -0.01 * s, 0.115 * s);
+  headG.add(nose);
+  g.add(headG);
+  parts.head = headG;
+
+  // --- active-player marker: small chevron above the head -----------------
+  const marker = new THREE.Mesh(
+    new THREE.ConeGeometry(0.09 * s, 0.14 * s, 4),
+    new THREE.MeshBasicMaterial({ color: team === 0 ? 0xffd24a : 0x6aa8ff }),
+  );
+  marker.rotation.x = Math.PI;
+  marker.position.y = 2.12 * s;
+  marker.visible = false;
+  g.add(marker);
+  parts.marker = marker;
+
+  g.userData.parts = parts;
+  g.userData.height = p.height;
+  return g;
+}
+
+// Procedural animation. `snap` is the sim snapshot row for this player.
+// phase = run cycle position, speed in units/s, celebrate 0..3.2s.
+export function posePlayer(mesh, snap, dt, time) {
+  const parts = mesh.userData.parts;
+  const speed = snap.speed;
+  const s = mesh.userData.height / 1.8;
+  const ph = snap.runPhase;
+
+  if (snap.celebrate > 0) {
+    // Arms up, little jumps.
+    const jump = Math.max(0, Math.sin(time * 7)) * 0.16;
+    mesh.position.y = jump;
+    parts.armL.shoulder.rotation.z = 2.5;
+    parts.armR.shoulder.rotation.z = -2.5;
+    parts.armL.shoulder.rotation.x = 0.2;
+    parts.armR.shoulder.rotation.x = 0.2;
+    parts.legL.hip.rotation.x = -0.15;
+    parts.legR.hip.rotation.x = 0.1;
+    parts.torso.rotation.x = -0.06;
+    return;
+  }
+  mesh.position.y = 0;
+
+  const amp = Math.min(1, speed / 5.5); // 0 idle -> 1 full run
+  const swing = Math.sin(ph) * 0.62 * amp;
+  const swing2 = Math.sin(ph + Math.PI) * 0.62 * amp;
+  // Legs: thigh swings, knee bends when the leg swings back / lifts.
+  parts.legL.hip.rotation.x = swing;
+  parts.legR.hip.rotation.x = swing2;
+  parts.legL.knee.rotation.x = Math.max(0, -Math.sin(ph + 0.9)) * 0.9 * amp + 0.06;
+  parts.legR.knee.rotation.x = Math.max(0, -Math.sin(ph + Math.PI + 0.9)) * 0.9 * amp + 0.06;
+  // Arms counter-swing, elbows bent.
+  parts.armL.shoulder.rotation.x = swing2 * 0.75;
+  parts.armR.shoulder.rotation.x = swing * 0.75;
+  parts.armL.shoulder.rotation.z = 0.12;
+  parts.armR.shoulder.rotation.z = -0.12;
+  parts.armL.elbow.rotation.x = -0.55 - amp * 0.35;
+  parts.armR.elbow.rotation.x = -0.55 - amp * 0.35;
+  // Torso leans into the run, bobs a little.
+  parts.torso.rotation.x = 0.04 + amp * 0.14;
+  parts.head.rotation.x = -(0.02 + amp * 0.10);
+  mesh.position.y = Math.abs(Math.cos(ph)) * 0.035 * amp * s;
+}
